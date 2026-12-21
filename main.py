@@ -1,7 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import requests
-from datetime import datetime
+from datetime import datetime, timezone
 import pandas as pd
 from PIL import Image, ImageTk
 import io
@@ -17,9 +17,9 @@ class WeatherApp:
         self.root.resizable(False, False)
         
         # API Configuration
-        self.API_KEY = "Your_API_Key_Here"
-        self.BASE_URL = "http://api.openweathermap.org/data/2.5/weather"
-        self.FORECAST_URL = "http://api.openweathermap.org/data/2.5/forecast"
+        self.API_KEY = os.environ.get("OPENWEATHER_API_KEY", "Your_API_Key_Here")
+        self.BASE_URL = "https://api.openweathermap.org/data/2.5/weather"
+        self.FORECAST_URL = "https://api.openweathermap.org/data/2.5/forecast"
         
         # Variables
         self.temp_unit = tk.StringVar(value="C")
@@ -198,22 +198,25 @@ class WeatherApp:
                 'units': 'metric'
             }
             
-            response = requests.get(self.BASE_URL, params=params)
+            response = requests.get(self.BASE_URL, params=params, timeout=10)
             data = response.json()
             
             if response.status_code == 200:
+                self.last_weather_data = data
                 self.update_weather_display(data)
                 self.log_to_excel(data)
-                
+
                 # Get forecast
-                forecast_response = requests.get(self.FORECAST_URL, params=params)
+                forecast_response = requests.get(self.FORECAST_URL, params=params, timeout=10)
                 forecast_data = forecast_response.json()
                 if forecast_response.status_code == 200:
+                    self.last_forecast_data = forecast_data
                     self.update_forecast_display(forecast_data)
                 
-                # Update search history
+                # Update search history (keep only the most recent 10)
                 if city not in self.search_history:
                     self.search_history.append(city)
+                    self.search_history = self.search_history[-10:]
                     self.city_combo['values'] = self.search_history
                 
                 # Update background color based on weather
@@ -234,9 +237,9 @@ class WeatherApp:
         pressure = data['main']['pressure']
         visibility = data['visibility'] / 1000  # Convert to km
         
-        # Update sunrise and sunset times
-        sunrise = datetime.fromtimestamp(data['sys']['sunrise']).strftime('%H:%M')
-        sunset = datetime.fromtimestamp(data['sys']['sunset']).strftime('%H:%M')
+        # Update sunrise and sunset times (API returns UTC epochs; show in local time)
+        sunrise = datetime.fromtimestamp(data['sys']['sunrise'], tz=timezone.utc).astimezone().strftime('%H:%M')
+        sunset = datetime.fromtimestamp(data['sys']['sunset'], tz=timezone.utc).astimezone().strftime('%H:%M')
         
         # Convert temperature based on selected unit
         if self.temp_unit.get() == "F":
@@ -298,8 +301,8 @@ class WeatherApp:
     
     def update_forecast_icon(self, index, icon_code):
         try:
-            icon_url = f"http://openweathermap.org/img/wn/{icon_code}.png"
-            response = requests.get(icon_url)
+            icon_url = f"https://openweathermap.org/img/wn/{icon_code}.png"
+            response = requests.get(icon_url, timeout=10)
             image_data = Image.open(io.BytesIO(response.content))
             photo = ImageTk.PhotoImage(image_data)
             self.forecast_labels[index]['icon'].configure(image=photo)
@@ -336,8 +339,8 @@ class WeatherApp:
     
     def update_weather_icon(self, icon_code):
         try:
-            icon_url = f"http://openweathermap.org/img/wn/{icon_code}@2x.png"
-            response = requests.get(icon_url)
+            icon_url = f"https://openweathermap.org/img/wn/{icon_code}@2x.png"
+            response = requests.get(icon_url, timeout=10)
             image_data = Image.open(io.BytesIO(response.content))
             photo = ImageTk.PhotoImage(image_data)
             self.weather_icon_label.configure(image=photo)
